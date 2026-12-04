@@ -1778,7 +1778,7 @@ class _GamePageState extends State<GamePage>
   Future<void> _showRecentGames({PageStorageBucket? position}) async {
     if (_startingGame) return;
     final bucket = position ?? PageStorageBucket();
-    final selected = await Navigator.of(context).push>(
+    final selected = await Navigator.of(context).push(
       MaterialPageRoute(
         builder: (_) =>
             PageStorage(bucket: bucket, child: const RecentGamesPage()),
@@ -2754,7 +2754,7 @@ class _GamePageState extends State<GamePage>
     if (resetPremove || _gameFinished) _clearPremoves();
     _liveSanMoves = _game
         .getHistory({'verbose': true})
-        .cast>()
+        .cast<Map<String, dynamic>>()
         .map((move) => move['san'] as String)
         .toList(growable: false);
     _gameBoardController.updatePosition(
@@ -4013,7 +4013,7 @@ class _GamePageState extends State<GamePage>
         : min(2, _uciMoves.length);
     final history = _game
         .getHistory({'verbose': true})
-        .cast>()
+        .cast<Map<String, dynamic>>()
         .map((move) => move['san'] as String)
         .toList(growable: false);
     final basePly = max(0, history.length - plies);
@@ -4293,7 +4293,7 @@ class _GamePageState extends State<GamePage>
     _reviewOpen = true;
     final moves = _game
         .getHistory({'verbose': true})
-        .cast>()
+        .cast<Map<String, dynamic>>()
         .map((move) => move['san'] as String)
         .toList(growable: false);
     final plyCount = min(_uciMoves.length, moves.length);
@@ -4355,7 +4355,7 @@ class _GamePageState extends State<GamePage>
   String _exportPgn() {
     final moves = _game
         .getHistory({'verbose': true})
-        .cast>()
+        .cast<Map<String, dynamic>>()
         .map((move) => move['san'] as String)
         .toList(growable: false);
     final pgn = PgnVariationExporter.export(
