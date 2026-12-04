@@ -202,7 +202,7 @@ class _GamePageState extends State<GamePage>
   Timer? _clockTimer;
   late final ValueNotifier<ClockSnapshot> _clockDisplay;
   final List<ClockSnapshot?> _clockHistory = [];
-  final List _mainlineAnnotations = [];
+  final List<Map<String, dynamic>> _mainlineAnnotations = [];
   List<String>? _pgnComments;
   bool _includePgnAnalysis = true;
   int _gameGeneration = 0;
