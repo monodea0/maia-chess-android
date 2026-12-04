@@ -202,7 +202,7 @@ class _GamePageState extends State<GamePage>
   Timer? _clockTimer;
   late final ValueNotifier<ClockSnapshot> _clockDisplay;
   final List<ClockSnapshot?> _clockHistory = [];
-  final List<Map<String, dynamic>> _mainlineAnnotations = [];
+  final List> _mainlineAnnotations = [];
   List<String>? _pgnComments;
   bool _includePgnAnalysis = true;
   int _gameGeneration = 0;
@@ -228,6 +228,9 @@ class _GamePageState extends State<GamePage>
   Object? _drawOfferRequest;
   String? _lastDrawOfferFen;
   bool _savedAsIncomplete = false;
+  bool _ladderMode = false;
+  Glicko2Rating _glickoRating = const Glicko2Rating();
+  bool _ratedGameDisqualified = false;
   bool _importedPgn = false;
   int? _viewedPly;
   final ScrollController _liveMovesController = ScrollController();
@@ -800,6 +803,7 @@ class _GamePageState extends State<GamePage>
             : _PlayMessage.restore(saved['statusCode'] ?? saved['status']);
         _boardFlipped = saved['flipped'] as bool? ?? false;
         _importedPgn = saved['importedPgn'] == true;
+        _ratedGameDisqualified = saved['ratedGameDisqualified'] == true;
         _savedAsIncomplete =
             !_gameFinished &&
             (saved['recentState'] == 'incomplete' ||
@@ -959,6 +963,7 @@ class _GamePageState extends State<GamePage>
       'importedWhite': _game.header['White'],
       'importedBlack': _game.header['Black'],
     },
+    if (_ratedGameDisqualified) 'ratedGameDisqualified': true,
     'positions': List<String>.of(_positionHistory),
     'uciMoves': List<String>.of(_uciMoves),
     'variations': _takebackVariations.map((item) => item.toJson()).toList(),
@@ -1083,6 +1088,8 @@ class _GamePageState extends State<GamePage>
   Future<void> _loadEnginePreferences() async {
     final preferences = await SharedPreferences.getInstance();
     await SamplingCapture.instance.initialize();
+    final ladderMode = await Glicko2LadderStore.isLadderModeEnabled();
+    final glickoRating = await Glicko2LadderStore.loadRating();
     if (!mounted) return;
     final savedPlayElo = _readMaiaRatingPreference(
       preferences,
@@ -1221,8 +1228,10 @@ class _GamePageState extends State<GamePage>
     );
     if (!mounted) return;
     setState(() {
+      _ladderMode = ladderMode;
+      _glickoRating = glickoRating;
       if (widget.startingElo == null && !_playEloChangedSinceLoad) {
-        _elo = savedPlayElo;
+        _elo = _ladderMode ? glickoRating.matchedMaiaElo : savedPlayElo;
       }
       if (widget.startingSide == null) {
         _sideChoice = savedSide;
@@ -1769,7 +1778,7 @@ class _GamePageState extends State<GamePage>
   Future<void> _showRecentGames({PageStorageBucket? position}) async {
     if (_startingGame) return;
     final bucket = position ?? PageStorageBucket();
-    final selected = await Navigator.of(context).push<Map<String, dynamic>>(
+    final selected = await Navigator.of(context).push>(
       MaterialPageRoute(
         builder: (_) =>
             PageStorage(bucket: bucket, child: const RecentGamesPage()),
@@ -2745,7 +2754,7 @@ class _GamePageState extends State<GamePage>
     if (resetPremove || _gameFinished) _clearPremoves();
     _liveSanMoves = _game
         .getHistory({'verbose': true})
-        .cast<Map<String, dynamic>>()
+        .cast>()
         .map((move) => move['san'] as String)
         .toList(growable: false);
     _gameBoardController.updatePosition(
@@ -2888,7 +2897,10 @@ class _GamePageState extends State<GamePage>
       // Preserve the archived opponent rating; only the new game uses current bounds.
       _samplingGameId = SamplingCapture.newId();
       _samplingStartedAt = gameStartedAt.toUtc();
-      _elo = normalizeMaiaRating(_elo);
+      _ratedGameDisqualified = false;
+      _elo = _ladderMode && !resetChessnutBoard && widget.startingElo == null
+          ? _glickoRating.matchedMaiaElo
+          : normalizeMaiaRating(_elo);
       _gameGeneration++;
       _gameInferenceScope.invalidate();
       _clockTimer?.cancel();
@@ -4001,7 +4013,7 @@ class _GamePageState extends State<GamePage>
         : min(2, _uciMoves.length);
     final history = _game
         .getHistory({'verbose': true})
-        .cast<Map<String, dynamic>>()
+        .cast>()
         .map((move) => move['san'] as String)
         .toList(growable: false);
     final basePly = max(0, history.length - plies);
@@ -4041,6 +4053,7 @@ class _GamePageState extends State<GamePage>
     }
     final clock = _clockHistory.lastOrNull ?? fallbackClock;
     setState(() {
+      _ratedGameDisqualified = true;
       _whiteMillis = clock.whiteMillis;
       _blackMillis = clock.blackMillis;
       _turnStartedAt = _clockEnabled
@@ -4210,12 +4223,33 @@ class _GamePageState extends State<GamePage>
     });
   }
 
+  double? _playerScoreForResult(String result) => switch (result) {
+    '1/2-1/2' => 0.5,
+    '1-0' => _playerIsWhite ? 1.0 : 0.0,
+    '0-1' => _playerIsWhite ? 0.0 : 1.0,
+    _ => null,
+  };
+
+  Future<void> _applyLadderResultIfApplicable(String result) async {
+    if (!_ladderMode || _ratedGameDisqualified || _importedPgn) return;
+    final score = _playerScoreForResult(result);
+    if (score == null) return;
+    final updated = await Glicko2LadderStore.recordMatchResult(
+      opponentElo: _elo,
+      score: score,
+    );
+    if (!mounted) return;
+    setState(() => _glickoRating = updated);
+  }
+
   Future<void> _showGameConclusion() async {
     final result =
         naturalGameResult(_game) ??
         _forcedResult ??
         _game.header['Result']?.toString() ??
         '*';
+    await _applyLadderResultIfApplicable(result);
+    if (!mounted) return;
     final action = await showDialog<String>(
       context: context,
       builder: (context) => AlertDialog(
@@ -4259,7 +4293,7 @@ class _GamePageState extends State<GamePage>
     _reviewOpen = true;
     final moves = _game
         .getHistory({'verbose': true})
-        .cast<Map<String, dynamic>>()
+        .cast>()
         .map((move) => move['san'] as String)
         .toList(growable: false);
     final plyCount = min(_uciMoves.length, moves.length);
@@ -4321,7 +4355,7 @@ class _GamePageState extends State<GamePage>
   String _exportPgn() {
     final moves = _game
         .getHistory({'verbose': true})
-        .cast<Map<String, dynamic>>()
+        .cast>()
         .map((move) => move['san'] as String)
         .toList(growable: false);
     final pgn = PgnVariationExporter.export(
@@ -4896,6 +4930,26 @@ class _GamePageState extends State<GamePage>
               },
             ),
             SizedBox(height: compact ? 0 : 16),
+            SwitchListTile(
+              key: const ValueKey('home-glicko2-ladder-toggle'),
+              contentPadding: EdgeInsets.zero,
+              dense: true,
+              value: _ladderMode,
+              title: const Text('Glicko-2 Ladder'),
+              subtitle: Text(
+                'Rating ${_glickoRating.displayRating} (±${_glickoRating.displayRd}) • '
+                '${_glickoRating.wins}W-${_glickoRating.losses}L-${_glickoRating.draws}D',
+              ),
+              onChanged: (enabled) async {
+                await Glicko2LadderStore.setLadderModeEnabled(enabled);
+                if (!mounted) return;
+                setState(() {
+                  _ladderMode = enabled;
+                  if (enabled) _elo = _glickoRating.matchedMaiaElo;
+                });
+              },
+            ),
+            SizedBox(height: compact ? 0 : 8),
             Text(
               l10n(context).playRatingValue(
                 displayNumber(context, normalizeMaiaRating(_elo)),
