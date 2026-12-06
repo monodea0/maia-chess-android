@@ -11,11 +11,13 @@ class Glicko2Rating {
     this.losses = 0,
     this.draws = 0,
     this.lastDelta = 0.0,
+    this.history = const [1500],
   });
 
   static const double _scale = 173.7178;
   static const double _tau = 0.5; // System constant constraining volatility changes.
   static const double _epsilon = 1e-6;
+  static const int maxHistoryLength = 50;
 
   final double rating;
   final double rd;
@@ -25,10 +27,13 @@ class Glicko2Rating {
   final int losses;
   final int draws;
   final double lastDelta;
+  final List<int> history;
 
   int get displayRating => rating.round();
   int get displayRd => rd.round();
   int get lastDeltaRounded => lastDelta.round();
+  int get peakRating =>
+      history.isEmpty ? displayRating : history.reduce(max);
 
   /// Matched Maia Elo clamped to the app's supported rating bounds.
   int get matchedMaiaElo => normalizeMaiaRating(displayRating);
@@ -43,6 +48,7 @@ class Glicko2Rating {
     'losses': losses,
     'draws': draws,
     'lastDelta': lastDelta,
+    'history': history,
   };
 
   static Glicko2Rating? fromJson(Object? raw) {
@@ -60,6 +66,23 @@ class Glicko2Rating {
         v is int && v >= 0 ? v : fallback;
 
     final delta = raw['lastDelta'];
+    final ratingRounded = r.round();
+    final rawHistory = raw['history'];
+    final parsedHistory = <int>[];
+    if (rawHistory is List) {
+      for (final item in rawHistory) {
+        if (item is int && item >= 100 && item <= 4000) {
+          parsedHistory.add(item);
+        }
+      }
+    }
+    if (parsedHistory.isEmpty) {
+      parsedHistory.addAll(ratingRounded == 1500 ? [1500] : [1500, ratingRounded]);
+    }
+    final trimmedHistory = parsedHistory.length > maxHistoryLength
+        ? parsedHistory.sublist(parsedHistory.length - maxHistoryLength)
+        : parsedHistory;
+
     return Glicko2Rating(
       rating: r.toDouble(),
       rd: rdVal.toDouble(),
@@ -69,6 +92,7 @@ class Glicko2Rating {
       losses: nonNegInt(raw['losses'], 0),
       draws: nonNegInt(raw['draws'], 0),
       lastDelta: delta is num && delta.isFinite ? delta.toDouble() : 0.0,
+      history: List.unmodifiable(trimmedHistory),
     );
   }
 
@@ -162,6 +186,7 @@ class Glicko2Rating {
     var w = wins;
     var l = losses;
     var d = draws;
+    final nextHistory = List<int>.of(history);
     for (final opp in games) {
       if (opp.score >= 0.99) {
         w++;
@@ -171,6 +196,10 @@ class Glicko2Rating {
         d++;
       }
     }
+    nextHistory.add(newRating.round());
+    final trimmedHistory = nextHistory.length > maxHistoryLength
+        ? nextHistory.sublist(nextHistory.length - maxHistoryLength)
+        : nextHistory;
 
     return Glicko2Rating(
       rating: newRating,
@@ -181,6 +210,7 @@ class Glicko2Rating {
       losses: l,
       draws: d,
       lastDelta: newRating - rating,
+      history: List.unmodifiable(trimmedHistory),
     );
   }
 
@@ -193,6 +223,7 @@ class Glicko2Rating {
     int? losses,
     int? draws,
     double? lastDelta,
+    List<int>? history,
   }) => Glicko2Rating(
     rating: rating ?? this.rating,
     rd: rd ?? this.rd,
@@ -202,6 +233,7 @@ class Glicko2Rating {
     losses: losses ?? this.losses,
     draws: draws ?? this.draws,
     lastDelta: lastDelta ?? this.lastDelta,
+    history: history ?? this.history,
   );
 }
 
