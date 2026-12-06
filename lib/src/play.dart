@@ -4930,7 +4930,7 @@ class _GamePageState extends State<GamePage>
               },
             ),
             SizedBox(height: compact ? 0 : 16),
-            SwitchListTile(
+                        SwitchListTile(
               key: const ValueKey('home-glicko2-ladder-toggle'),
               contentPadding: EdgeInsets.zero,
               dense: true,
@@ -4949,6 +4949,10 @@ class _GamePageState extends State<GamePage>
                 });
               },
             ),
+            if (_ladderMode) ...[
+              SizedBox(height: compact ? 4 : 8),
+              _ratingHistoryCard(compact: compact),
+            ],
             SizedBox(height: compact ? 0 : 8),
             Text(
               l10n(context).playRatingValue(
@@ -5165,7 +5169,7 @@ class _GamePageState extends State<GamePage>
                 label: Text(l10n(context).analysisBoard),
               ),
               SizedBox(height: compact ? 4 : 12),
-              OutlinedButton.icon(
+                            OutlinedButton.icon(
                 style: OutlinedButton.styleFrom(
                   minimumSize: const Size.fromHeight(52),
                 ),
@@ -5176,6 +5180,86 @@ class _GamePageState extends State<GamePage>
             ],
           ],
         ),
+      ),
+    );
+  }
+
+  Widget _ratingHistoryCard({bool compact = false}) {
+    final points = _glickoRating.history;
+    final minVal = points.reduce(min);
+    final maxVal = points.reduce(max);
+    final delta = _glickoRating.lastDeltaRounded;
+    final deltaText = _glickoRating.gamesPlayed == 0
+        ? 'No rated games yet'
+        : delta > 0
+            ? 'Last: +$delta'
+            : 'Last: $delta';
+
+    return Container(
+      key: const ValueKey('glicko2-rating-history-card'),
+      padding: EdgeInsets.all(compact ? 8 : 12),
+      decoration: BoxDecoration(
+        color: Theme.of(context).colorScheme.surfaceContainerHighest,
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text(
+                'Peak: ${_glickoRating.peakRating}',
+                style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              Text(
+                deltaText,
+                style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                  color: delta > 0
+                      ? Colors.greenAccent.shade400
+                      : delta < 0
+                          ? Colors.redAccent.shade200
+                          : Theme.of(context).colorScheme.onSurfaceVariant,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          SizedBox(
+            height: compact ? 64 : 84,
+            child: CustomPaint(
+              painter: _RatingHistoryPainter(
+                points: points,
+                lineColor: Theme.of(context).colorScheme.primary,
+                gridColor: Theme.of(context)
+                    .colorScheme
+                    .outlineVariant
+                    .withValues(alpha: 0.45),
+              ),
+            ),
+          ),
+          const SizedBox(height: 4),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text(
+                'Low: $minVal',
+                style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                  color: Theme.of(context).colorScheme.onSurfaceVariant,
+                ),
+              ),
+              Text(
+                'High: $maxVal',
+                style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                  color: Theme.of(context).colorScheme.onSurfaceVariant,
+                ),
+              ),
+            ],
+          ),
+        ],
       ),
     );
   }
@@ -6012,8 +6096,79 @@ class _GamePageState extends State<GamePage>
     unawaited(
       _boardLease.release(disconnect: widget.startingBoardLease != null),
     );
-    _gameBoardController.premoveNotifier.removeListener(_onPremoveChanged);
+        _gameBoardController.premoveNotifier.removeListener(_onPremoveChanged);
     _gameBoardController.dispose();
     super.dispose();
   }
+}
+
+class _RatingHistoryPainter extends CustomPainter {
+  const _RatingHistoryPainter({
+    required this.points,
+    required this.lineColor,
+    required this.gridColor,
+  });
+
+  final List<int> points;
+  final Color lineColor;
+  final Color gridColor;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (size.width <= 0 || size.height <= 0 || points.isEmpty) return;
+
+    final gridPaint = Paint()
+      ..color = gridColor
+      ..strokeWidth = 1;
+
+    for (final fraction in [0.0, 0.5, 1.0]) {
+      final y = size.height * fraction;
+      canvas.drawLine(Offset(0, y), Offset(size.width, y), gridPaint);
+    }
+
+    final minRating = points.reduce(min).toDouble();
+    final maxRating = points.reduce(max).toDouble();
+    final spread = max(50.0, maxRating - minRating);
+    const pad = 6.0;
+    final usableHeight = max(1.0, size.height - pad * 2);
+
+    Offset pointAt(int index) {
+      final x = points.length == 1
+          ? size.width / 2
+          : (index / (points.length - 1)) * size.width;
+      final normalized = (points[index] - minRating) / spread;
+      final y = pad + usableHeight * (1.0 - normalized.clamp(0.0, 1.0));
+      return Offset(x, y);
+    }
+
+    final linePaint = Paint()
+      ..color = lineColor
+      ..strokeWidth = 2.5
+      ..style = PaintingStyle.stroke
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+
+    final dotPaint = Paint()
+      ..color = lineColor
+      ..style = PaintingStyle.fill;
+
+    if (points.length == 1) {
+      canvas.drawCircle(pointAt(0), 4, dotPaint);
+      return;
+    }
+
+    final path = Path()..moveTo(pointAt(0).dx, pointAt(0).dy);
+    for (var i = 1; i < points.length; i++) {
+      final p = pointAt(i);
+      path.lineTo(p.dx, p.dy);
+    }
+    canvas.drawPath(path, linePaint);
+    canvas.drawCircle(pointAt(points.length - 1), 3.5, dotPaint);
+  }
+
+  @override
+  bool shouldRepaint(covariant _RatingHistoryPainter oldDelegate) =>
+      oldDelegate.points != points ||
+      oldDelegate.lineColor != lineColor ||
+      oldDelegate.gridColor != gridColor;
 }
