@@ -1004,6 +1004,21 @@ class GameController extends ChangeNotifier {
   void _notifyGameEnding() {
     _stopChessnutLedRefresh();
     if (_chessnutGameActive) unawaited(_setChessnutLeds(const []));
+    final finalResult = result;
+if (drill == null &&
+    !importedPgn &&
+    !_chessnutGameActive &&
+    finalResult != null &&
+    const {'1-0', '0-1', '1/2-1/2'}.contains(finalResult)) {
+  unawaited(
+    RatingLadderStore.instance.recordCompletedGame(
+      gameId: ladderSessionKey,
+      result: finalResult,
+      playerIsWhite: playerIsWhite,
+      opponentElo: elo,
+    ),
+  );
+}
     presentation?.syncBoard(animate: false, resetPremove: true);
     if (presentation != null) {
       unawaited(saveGame());
