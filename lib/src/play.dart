@@ -315,6 +315,7 @@ class _GamePageState extends State<GamePage> with WidgetsBindingObserver {
     if (_controller._storageBlocked || !mounted) return;
     setState(() => _controller._storageFailed = false);
     await _loadEnginePreferences();
+    await RatingLadderStore.instance.ensureLoaded();
     if (!mounted) return;
     if (_drill != null) {
       await _controller.restoreDrillGame();
@@ -2470,11 +2471,49 @@ class _GamePageState extends State<GamePage> with WidgetsBindingObserver {
                           Expanded(
                             flex: 1,
                             child: SingleChildScrollView(
-                              child: _setupCard(
-                                minimumHeight: constraints.maxHeight < 500
-                                    ? max(0.0, constraints.maxHeight - 24)
-                                    : 0,
-                                compact: constraints.maxHeight < 500,
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  ListenableBuilder(
+                                    listenable: RatingLadderStore.instance,
+                                    builder: (context, _) {
+                                      final st = RatingLadderStore.instance.state;
+                                      return Card(
+                                        key: const ValueKey('home-ladder-toggle-card'),
+                                        child: SwitchListTile(
+                                          key: const ValueKey('home-ladder-switch'),
+                                          title: Row(
+                                            children: [
+                                              const Text('Glicko-2 Ladder'),
+                                              const SizedBox(width: 8),
+                                              Text(
+                                                '${st.current.rating.round()} (±${st.current.rd.round()})',
+                                                style: Theme.of(context).textTheme.labelLarge,
+                                              ),
+                                            ],
+                                          ),
+                                          subtitle: const Text('Tap graph icon for rating chart'),
+                                          value: st.enabled,
+                                          onChanged: (value) =>
+                                              unawaited(RatingLadderStore.instance.setEnabled(value)),
+                                          secondary: IconButton(
+                                            key: const ValueKey('home-rating-graph-button'),
+                                            tooltip: 'Rating Graph',
+                                            icon: const Icon(Icons.show_chart),
+                                            onPressed: () => unawaited(showRatingLadderSheet(context)),
+                                          ),
+                                        ),
+                                      );
+                                    },
+                                  ),
+                                  const SizedBox(height: 8),
+                                  _setupCard(
+                                    minimumHeight: constraints.maxHeight < 500
+                                        ? max(0.0, constraints.maxHeight - 24)
+                                        : 0,
+                                    compact: constraints.maxHeight < 500,
+                                  ),
+                                ],
                               ),
                             ),
                           ),
@@ -2506,6 +2545,39 @@ class _GamePageState extends State<GamePage> with WidgetsBindingObserver {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
+                        ListenableBuilder(
+                          listenable: RatingLadderStore.instance,
+                          builder: (context, _) {
+                            final st = RatingLadderStore.instance.state;
+                            return Card(
+                              key: const ValueKey('home-ladder-toggle-card'),
+                              child: SwitchListTile(
+                                key: const ValueKey('home-ladder-switch'),
+                                title: Row(
+                                  children: [
+                                    const Text('Glicko-2 Ladder'),
+                                    const SizedBox(width: 8),
+                                    Text(
+                                      '${st.current.rating.round()} (±${st.current.rd.round()})',
+                                      style: Theme.of(context).textTheme.labelLarge,
+                                    ),
+                                  ],
+                                ),
+                                subtitle: const Text('Tap graph icon for rating chart'),
+                                value: st.enabled,
+                                onChanged: (value) =>
+                                    unawaited(RatingLadderStore.instance.setEnabled(value)),
+                                secondary: IconButton(
+                                  key: const ValueKey('home-rating-graph-button'),
+                                  tooltip: 'Rating Graph',
+                                  icon: const Icon(Icons.show_chart),
+                                  onPressed: () => unawaited(showRatingLadderSheet(context)),
+                                ),
+                              ),
+                            );
+                          },
+                        ),
+                        const SizedBox(height: 8),
                         _setupCard(),
                         const SizedBox(height: 16),
                         _homeShortcuts(),
