@@ -107,6 +107,8 @@ part 'src/app_language.dart';
 part 'src/app_appearance.dart';
 part 'src/board_preferences.dart';
 part 'src/board_styles.dart';
+part 'src/glicko2.dart';
+part 'src/rating_ladder.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
