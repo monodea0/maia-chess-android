@@ -132,6 +132,9 @@ class GameController extends ChangeNotifier {
   bool storageConversionFailed = false;
   bool storageRecovered = false;
   String? drillAttemptId;
+  String get ladderSessionKey =>
+    '${samplingGameId}_${samplingStartedAt?.millisecondsSinceEpoch ?? 0}';
+
   bool get clockEnabled =>
       drill == null ? timePreset != TimePreset.unlimited : drill!.config!.seconds != 0;
   int get baseMinutes => timePreset == TimePreset.custom ? customMinutes : timePreset.minutes;
